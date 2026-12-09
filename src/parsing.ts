@@ -1,7 +1,5 @@
 import { PsbtSigningStatus } from './bindings'
 import { Success } from './components'
-import { getBitbox02ModelName } from './utilities/devices/bitbox02Model'
-import { getSelfDrivenName, isSelfDrivenType } from './utilities/devices/selfDriven'
 
 export type Device = {
   type: string
@@ -18,40 +16,7 @@ type DeviceResponse = Device[]
 type SignResponse = {
   psbt: string
   signed: boolean
-  fingerprint?: unknown
   error: string | null | undefined
-}
-
-// Lets the sign flow tell a device problem from other errors without matching on message text.
-export class DeviceError extends Error {
-  constructor(
-    readonly deviceType: string,
-    message: string
-  ) {
-    super(message)
-    this.name = 'DeviceError'
-  }
-}
-
-// Lets the sign flow show this message and stop the spinner, as it does for a device error.
-export class MultipleDevicesError extends Error {
-  constructor() {
-    super('Multiple devices found. Please unplug all but one device.')
-    this.name = 'MultipleDevicesError'
-  }
-}
-
-const FINGERPRINT = /^[0-9a-fA-F]{8}$/
-
-// the other Trezor models have type 'trezor' and go through HWI, so they are not here
-const getSelfDrivenDeviceName = (device: Device) => (isSelfDrivenType(device.type) ? getSelfDrivenName(device.type) : null)
-const isSelfDriven = (device: Device) => getSelfDrivenDeviceName(device) !== null
-
-function getModelName(device: Device) {
-  if (device.type === 'bitbox02') return getBitbox02ModelName(device.model)
-  // there is one Safe 7 model, so its name does not depend on what the backend sends
-  // Sanitize device.model to prevent XSS
-  return getSelfDrivenDeviceName(device) ?? sanitize(device.model)
 }
 
 export function getDevice(val: unknown): Device {
@@ -60,11 +25,11 @@ export function getDevice(val: unknown): Device {
     throw new Error('No devices found')
   }
   if (devices.length > 1) {
-    throw new MultipleDevicesError()
+    throw new Error('Multiple devices found. Please unplug all but one device.')
   }
   const device = devices[0]
   if (device.error) {
-    throw new DeviceError(device.type, `Device error: ${device.error}`)
+    throw new Error(`Device error: ${device.error}`)
   }
   return device
 }
@@ -78,16 +43,14 @@ export function getDeviceMessage(val: unknown): string {
   let message = devices.length === 1 ? `Found a ` : `Found ${devices.length} devices: [`
 
   devices.forEach((device, index, arr) => {
-    message = message.concat(`${getModelName(device)} device `)
+    // Sanitize device.model to prevent XSS
+    message = message.concat(`${sanitize(device.model)} device `)
     if (device.error) {
       // Sanitize device.error to prevent XSS
       message = message.concat(`which is reporting an error: '${sanitize(device.error)}'`)
     } else if (device.fingerprint) {
       // Sanitize device.fingerprint to prevent XSS
       message = message.concat(`with fingerprint '${sanitize(device.fingerprint)}'`)
-    } else if (isSelfDriven(device)) {
-      // enumeration does not open these devices, so their fingerprint is known only after they have signed
-      message = message.concat('(SVRA reads its fingerprint when you sign)')
     } else {
       message = message.concat('with no fingerprint')
     }
@@ -99,14 +62,6 @@ export function getDeviceMessage(val: unknown): string {
   if (devices.length > 1) {
     message = message.concat(']')
   }
-  // the backend does not ask HWI while one of these devices is on USB, so another device stays hidden
-  const selfDrivenNames = [...new Set(devices.map(getSelfDrivenDeviceName).filter((name) => name !== null))]
-  if (selfDrivenNames.length === 1) {
-    const [name] = selfDrivenNames
-    message = message.concat(`. While a ${name} is connected, SVRA lists only the ${name}. Unplug it to use another device.`)
-  } else if (selfDrivenNames.length > 1) {
-    message = message.concat(`. While a ${selfDrivenNames.join(' or a ')} is connected, SVRA lists only those devices.`)
-  }
   return message
 }
 
@@ -116,10 +71,6 @@ export function getDevicePrompt(val: unknown): string {
     return 'Make sure your device is connected. Perhaps try a different cable.'
   }
   if (devices.length === 1) {
-    // a device in bootloader mode cannot sign, so the usual hint would mislead
-    if (isSelfDriven(devices[0]) && devices[0].error) {
-      return `This ${getSelfDrivenDeviceName(devices[0])} cannot sign yet. Read the error above first.`
-    }
     return 'You may want to sign with this device next...'
   }
   return 'Make sure only one device is connected.'
@@ -149,20 +100,13 @@ export function getSignResultAndPsbt(val: unknown): {
   message: string
   psbt: string
   signed: boolean
-  fingerprint?: string
 } {
   const signResponse = parseSignResponse(val)
 
   const message = signResponse.signed
     ? Success('Great! Added a signature to the transaction.')
     : 'A signature was not added, have you already signed with this device?'
-  const fingerprint = signResponse.fingerprint
-  return {
-    message,
-    psbt: signResponse.psbt,
-    signed: signResponse.signed,
-    ...(typeof fingerprint === 'string' && FINGERPRINT.test(fingerprint) ? { fingerprint } : {}),
-  }
+  return { message, psbt: signResponse.psbt, signed: signResponse.signed }
 }
 
 export function sanitize(input: string): string {

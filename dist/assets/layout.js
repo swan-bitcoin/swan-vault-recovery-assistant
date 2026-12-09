@@ -236,60 +236,17 @@ const setThemeBasedOnSystemPreference = () => {
     document.documentElement.setAttribute('data-theme', 'cupcake')
   }
 }
-const MODEL_NAMES = {
-  bitbox02_nova_btconly: 'BitBox02 Nova Bitcoin-only',
-  bitbox02_nova_multi: 'BitBox02 Nova Multi',
-  bitbox02_btconly: 'BitBox02 Bitcoin-only',
-  bitbox02_multi: 'BitBox02 Multi',
-}
-function getBitbox02ModelName(model) {
-  return Object.prototype.hasOwnProperty.call(MODEL_NAMES, model) ? MODEL_NAMES[model] : 'BitBox02'
-}
-const NAMES = {
-  bitbox02: 'BitBox02',
-  trezor_safe7: 'Trezor Safe 7',
-}
-const isSelfDrivenType = (deviceType) => Object.prototype.hasOwnProperty.call(NAMES, deviceType)
-const getSelfDrivenName = (deviceType) => NAMES[deviceType]
-const getFoundMessage = (deviceType) => {
-  const name = getSelfDrivenName(deviceType)
-  return `Found your ${name}. Keep this window open: it tells you when to look at the ${name}.`
-}
-const getUnplugMessage = (deviceType) => {
-  const name = getSelfDrivenName(deviceType)
-  return `Unplug the ${name} first, because SVRA lists only the ${name} while it is connected. Then connect another device to continue signing the transaction.`
-}
-class DeviceError extends Error {
-  constructor(deviceType, message) {
-    super(message)
-    this.deviceType = deviceType
-    this.name = 'DeviceError'
-  }
-}
-class MultipleDevicesError extends Error {
-  constructor() {
-    super('Multiple devices found. Please unplug all but one device.')
-    this.name = 'MultipleDevicesError'
-  }
-}
-const FINGERPRINT = /^[0-9a-fA-F]{8}$/
-const getSelfDrivenDeviceName = (device) => (isSelfDrivenType(device.type) ? getSelfDrivenName(device.type) : null)
-const isSelfDriven = (device) => getSelfDrivenDeviceName(device) !== null
-function getModelName(device) {
-  if (device.type === 'bitbox02') return getBitbox02ModelName(device.model)
-  return getSelfDrivenDeviceName(device) ?? sanitize(device.model)
-}
 function getDevice(val) {
   const devices = parseDeviceResponse(val)
   if (devices.length === 0) {
     throw new Error('No devices found')
   }
   if (devices.length > 1) {
-    throw new MultipleDevicesError()
+    throw new Error('Multiple devices found. Please unplug all but one device.')
   }
   const device = devices[0]
   if (device.error) {
-    throw new DeviceError(device.type, `Device error: ${device.error}`)
+    throw new Error(`Device error: ${device.error}`)
   }
   return device
 }
@@ -300,13 +257,11 @@ function getDeviceMessage(val) {
   }
   let message = devices.length === 1 ? `Found a ` : `Found ${devices.length} devices: [`
   devices.forEach((device, index, arr) => {
-    message = message.concat(`${getModelName(device)} device `)
+    message = message.concat(`${sanitize(device.model)} device `)
     if (device.error) {
       message = message.concat(`which is reporting an error: '${sanitize(device.error)}'`)
     } else if (device.fingerprint) {
       message = message.concat(`with fingerprint '${sanitize(device.fingerprint)}'`)
-    } else if (isSelfDriven(device)) {
-      message = message.concat('(SVRA reads its fingerprint when you sign)')
     } else {
       message = message.concat('with no fingerprint')
     }
@@ -317,13 +272,6 @@ function getDeviceMessage(val) {
   if (devices.length > 1) {
     message = message.concat(']')
   }
-  const selfDrivenNames = [...new Set(devices.map(getSelfDrivenDeviceName).filter((name) => name !== null))]
-  if (selfDrivenNames.length === 1) {
-    const [name] = selfDrivenNames
-    message = message.concat(`. While a ${name} is connected, SVRA lists only the ${name}. Unplug it to use another device.`)
-  } else if (selfDrivenNames.length > 1) {
-    message = message.concat(`. While a ${selfDrivenNames.join(' or a ')} is connected, SVRA lists only those devices.`)
-  }
   return message
 }
 function getDevicePrompt(val) {
@@ -332,9 +280,6 @@ function getDevicePrompt(val) {
     return 'Make sure your device is connected. Perhaps try a different cable.'
   }
   if (devices.length === 1) {
-    if (isSelfDriven(devices[0]) && devices[0].error) {
-      return `This ${getSelfDrivenDeviceName(devices[0])} cannot sign yet. Read the error above first.`
-    }
     return 'You may want to sign with this device next...'
   }
   return 'Make sure only one device is connected.'
@@ -363,13 +308,7 @@ function getSignResultAndPsbt(val) {
   const message = signResponse.signed
     ? Success('Great! Added a signature to the transaction.')
     : 'A signature was not added, have you already signed with this device?'
-  const fingerprint = signResponse.fingerprint
-  return {
-    message,
-    psbt: signResponse.psbt,
-    signed: signResponse.signed,
-    ...(typeof fingerprint === 'string' && FINGERPRINT.test(fingerprint) ? { fingerprint } : {}),
-  }
+  return { message, psbt: signResponse.psbt, signed: signResponse.signed }
 }
 function sanitize(input) {
   const map = /* @__PURE__ */ new Map([
@@ -458,24 +397,18 @@ document.addEventListener('DOMContentLoaded', () => {
 export {
   CircularTickIcon as C,
   DOM as D,
-  MultipleDevicesError as M,
   Sats as S,
   sanitize as a,
-  getSelfDrivenName as b,
+  showTempLoadingMessage as b,
   clearStatusIndicators as c,
-  showTempLoadingMessage as d,
-  initializeDOM as e,
-  hideTempMessage as f,
+  hideTempMessage as d,
+  getDeviceMessage as e,
+  getDevicePrompt as f,
   getUserInputs as g,
   handleError as h,
-  isSelfDrivenType as i,
-  getDeviceMessage as j,
-  getDevicePrompt as k,
-  getDevice as l,
-  getFoundMessage as m,
-  getSignResultAndPsbt as n,
-  getPsbtStatusMessage as o,
-  getUnplugMessage as p,
-  DeviceError as q,
+  initializeDOM as i,
+  getDevice as j,
+  getSignResultAndPsbt as k,
+  getPsbtStatusMessage as l,
   scrollToLastMessage as s,
 }

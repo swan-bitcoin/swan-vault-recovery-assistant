@@ -1,16 +1,14 @@
 import { readText as fromClipboard, writeText as toClipboard } from '@tauri-apps/plugin-clipboard-manager'
-import { Bitbox02Progress, commands } from './bindings'
+import { commands } from './bindings'
 import { Transactions } from './components'
 import { clearStatusIndicators, DOM, getUserInputs, handleError, initializeDOM, initializeMode } from './dom'
 import {
   Device,
-  DeviceError,
   getDevice,
   getDeviceMessage,
   getDevicePrompt,
   getPsbtStatusMessage,
   getSignResultAndPsbt,
-  MultipleDevicesError,
   sanitize,
 } from './parsing'
 import {
@@ -26,27 +24,7 @@ import {
 import { validateAddress, validateDescriptor, validatePsbt } from './validate'
 import { createConversationActions } from './utilities/createConversationActions'
 import { getTransactionCreatedBubbles } from './utilities/getTransactionCreatedBubbles'
-import {
-  cancelOpenPairingEntry,
-  cancelOrphanedPairing,
-  getBitbox02Device,
-  getBitbox02StepMessage,
-  getBusyMessage,
-  getJadeDevice,
-  getDeviceName,
-  getFoundMessage,
-  getPendingDevice,
-  getTrezorSafe7Device,
-  getUnplugMessage,
-  isSelfDrivenType,
-  parseBitbox02Error,
-  parseTrezorError,
-  runBitbox02Session,
-  runTrezorSession,
-  startSignRun,
-  type SignRun,
-} from './utilities/devices'
-import { createTrezorView } from './utilities/trezorView'
+import { getJadeDevice, getDeviceName } from './utilities/devices'
 import { createConversationImage } from './utilities/createConversationImage'
 import { CircularTickIcon } from './icons/circularTick'
 
@@ -121,8 +99,8 @@ const addSignatureToSignHistory = (device: Device) => {
   return newSignature
 }
 
-const updateSignHistory = (device: Device, fingerprint?: string) => {
-  const newSignature = addSignatureToSignHistory(fingerprint ? { ...device, fingerprint } : device)
+const updateSignHistory = (device: Device) => {
+  const newSignature = addSignatureToSignHistory(device)
   const stepsList = DOM.outputs.psbtSignHistory
 
   const missingSignature = stepsList.querySelector('#missing-signature')
@@ -195,9 +173,6 @@ async function broadcast() {
 }
 
 async function enumerate() {
-  // a second USB scan while the session thread reads the BitBox02 or the Safe 7 is not safe
-  if (refuseWhileDeviceSessionPending()) return
-
   const { network } = getUserInputs()
 
   DOM.outputs.tempMessage.textContent = 'Please wait... (be sure to check attached device for prompts)'
@@ -407,65 +382,7 @@ const toggleElectrumInput = () => DOM.containers.electrum.classList.toggle('hidd
 const toggleFeeRateInput = () => DOM.containers.feeRate.classList.toggle('hidden', DOM.checkboxes.feeRate.checked)
 const toggleNetworkInput = () => DOM.containers.network.classList.toggle('hidden', DOM.checkboxes.network.checked)
 
-function showBitbox02Step(update: Bitbox02Progress) {
-  const { loading, bubble, code } = getBitbox02StepMessage(update)
-
-  if (bubble) {
-    const content = document.createElement('div')
-    const text = document.createElement('p')
-    text.textContent = bubble
-    content.appendChild(text)
-
-    if (code) {
-      // the code has line breaks that the user compares with the device screen; textContent keeps it inert.
-      const codeBlock = document.createElement('pre')
-      codeBlock.className = 'mt-2 font-mono whitespace-pre'
-      codeBlock.textContent = code
-      content.appendChild(codeBlock)
-    }
-
-    addToConversation(createConversationBubble({ content, dangerouslySetInnerHTML: true }))
-  }
-
-  showTempLoadingMessage(loading)
-}
-
-// Every action that starts a sign run calls this first. Returns true when the action must do nothing else.
-function refuseWhileDeviceSessionPending() {
-  const pendingDevice = getPendingDevice()
-  if (!pendingDevice) return false
-
-  addToConversation(
-    createConversationBubble({ content: getBusyMessage(pendingDevice), footer: new Date().toLocaleString() })
-  )
-  return true
-}
-
-const createTryAgainActions = (retryCount: number) =>
-  createConversationActions({
-    content: `<button class="btn btn-outline btn-sm" id="get-device-and-sign-again-btn">Try again</button>`,
-    dangerouslySetInnerHTML: true,
-    onAppended: (parent) => {
-      parent.querySelector('#get-device-and-sign-again-btn')?.addEventListener('click', () => {
-        if (refuseWhileDeviceSessionPending()) return
-        sign({ retryCount: retryCount + 1 })
-      })
-    },
-  })
-
 async function sign({ retryCount = 0 }: { retryCount?: number } = {}) {
-  const run = startSignRun()
-  // a second run would race the first one for the device
-  if (!run) return
-
-  try {
-    await signWithDevice(run, retryCount)
-  } finally {
-    run.release()
-  }
-}
-
-async function signWithDevice(run: SignRun, retryCount: number) {
   const { psbt, descriptors, network } = getUserInputs()
   require(psbt, 'PSBT is required', DOM.feedback.psbtInputValidationMessage)
 
@@ -479,53 +396,36 @@ async function signWithDevice(run: SignRun, retryCount: number) {
 
     // the device object comes from HWI, which could be untrusted if using a malicious version, so we should make sure XSS and other exploits are not possible.
     const device = getDevice(enumeration)
-    // HWI devices go on as before; only a device that SVRA drives itself keeps the guard
-    run.deviceFound(device.type)
 
     hideTempMessage()
 
-    const isBitbox02 = device.type === 'bitbox02'
-    const isTrezorSafe7 = device.type === 'trezor_safe7'
-
     const deviceInstructionBubbles: Array<ConversationBubbleProps & { type: 'bubble' | 'image' }> = [
-      ...(isSelfDrivenType(device.type)
+      ...(device.type === 'jade'
         ? [
             {
-              content: isBitbox02 ? getBitbox02Device() : getTrezorSafe7Device(),
+              // Sanitize fingerprint before passing to getJadeDevice
+              content: getJadeDevice({ fingerprint: sanitize(device.fingerprint ?? '') }),
               type: 'image' as const,
             },
             {
-              content: getFoundMessage(device.type),
+              // getDeviceName already returns sanitized value
+              content: `Found your ${getDeviceName(device)}. Verify the transaction on the screen, it may take a few seconds to appear.`,
               footer: new Date().toLocaleString(),
               type: 'bubble' as const,
             },
           ]
-        : device.type === 'jade'
-          ? [
-              {
-                // Sanitize fingerprint before passing to getJadeDevice
-                content: getJadeDevice({ fingerprint: sanitize(device.fingerprint ?? '') }),
-                type: 'image' as const,
-              },
-              {
-                // getDeviceName already returns sanitized value
-                content: `Found your ${getDeviceName(device)}. Verify the transaction on the screen, it may take a few seconds to appear.`,
-                footer: new Date().toLocaleString(),
-                type: 'bubble' as const,
-              },
-            ]
-          : [
-              {
-                // Sanitize device.type and device.fingerprint to prevent XSS
-                content: `Found a ${sanitize(device.type)} with fingerprint ${sanitize(device.fingerprint ?? '')}.`,
-                type: 'bubble' as const,
-              },
-              {
-                // getDeviceName already returns sanitized value
-                content: `Follow the instructions on your ${getDeviceName(device)}. It may take a few seconds for them to appear.`,
-                type: 'bubble' as const,
-              },
-            ]),
+        : [
+            {
+              // Sanitize device.type and device.fingerprint to prevent XSS
+              content: `Found a ${sanitize(device.type)} with fingerprint ${sanitize(device.fingerprint ?? '')}.`,
+              type: 'bubble' as const,
+            },
+            {
+              // getDeviceName already returns sanitized value
+              content: `Follow the instructions on your ${getDeviceName(device)}. It may take a few seconds for them to appear.`,
+              type: 'bubble' as const,
+            },
+          ]),
     ]
 
     for (const { type, ...bubble } of deviceInstructionBubbles) {
@@ -534,39 +434,18 @@ async function signWithDevice(run: SignRun, retryCount: number) {
       await sleep(400)
     }
 
-    let response: string
-    if (isBitbox02) {
-      // the backend reports each stage itself, so there is no timed wait
-      response = await runBitbox02Session(
-        run,
-        (onProgress) => commands.signBitbox02(psbt, network, descriptors, onProgress),
-        showBitbox02Step
-      )
-    } else if (isTrezorSafe7) {
-      const view = createTrezorView()
-      try {
-        response = await runTrezorSession(
-          run,
-          (onProgress) => commands.signTrezor(psbt, network, descriptors, onProgress),
-          view.show
-        )
-      } finally {
-        view.end()
-      }
-    } else {
-      // let them read past messages first.
-      // give the device some time to receive the psbt.
-      // then notify that we're waiting
-      await sleep(9000)
+    // let them read past messages first.
+    // give the device some time to receive the psbt.
+    // then notify that we're waiting
+    await sleep(9000)
 
-      showTempLoadingMessage('Waiting for you to sign the transaction')
+    showTempLoadingMessage('Waiting for you to sign the transaction')
 
-      response = await commands.sign(psbt, network, device.type)
-    }
+    const response = await commands.sign(psbt, network, device.type)
 
     hideTempMessage()
 
-    const { psbt: responsePsbt, message, signed, fingerprint } = getSignResultAndPsbt(response)
+    const { psbt: responsePsbt, message, signed } = getSignResultAndPsbt(response)
     DOM.outputs.psbtTextArea.value = responsePsbt
     const tempuraBubble = createConversationBubble({
       content: message,
@@ -576,8 +455,7 @@ async function signWithDevice(run: SignRun, retryCount: number) {
     addToConversation(tempuraBubble)
     validatePsbt()
     if (signed) {
-      // only the backends of the devices that SVRA drives itself report a fingerprint; HWI devices keep the one from enumeration
-      updateSignHistory(device, isSelfDrivenType(device.type) ? fingerprint : undefined)
+      updateSignHistory(device)
     }
 
     // Give feedback via shrimpy
@@ -596,9 +474,7 @@ async function signWithDevice(run: SignRun, retryCount: number) {
       await sleep(4000)
       addToConversation(
         createConversationBubble({
-          content: isSelfDrivenType(device.type)
-            ? getUnplugMessage(device.type)
-            : 'Connect another device to continue signing the transaction.',
+          content: 'Connect another device to continue signing the transaction.',
         })
       )
       const actions = createConversationActions({
@@ -606,7 +482,6 @@ async function signWithDevice(run: SignRun, retryCount: number) {
         dangerouslySetInnerHTML: true,
         onAppended: (parent) => {
           parent.querySelector('button')?.addEventListener('click', () => {
-            if (refuseWhileDeviceSessionPending()) return
             sign()
           })
         },
@@ -617,31 +492,16 @@ async function signWithDevice(run: SignRun, retryCount: number) {
       }
     }
   } catch (e: unknown) {
-    // Errors of devices that SVRA drives itself arrive as plain objects, and their bootloader error is thrown by getDevice. Both carry text written for users.
-    const deviceErrorText =
-      parseBitbox02Error(e)?.message ??
-      parseTrezorError(e)?.message ??
-      (e instanceof DeviceError && isSelfDrivenType(e.deviceType) ? e.message : null)
-    if (deviceErrorText) {
-      const tryAgainActions = createTryAgainActions(retryCount)
-
-      hideTempMessage()
-      addToConversation(createConversationBubble({ content: deviceErrorText, footer: new Date().toLocaleString() }), {
-        shouldScrollToLastMessage: !tryAgainActions,
-      })
-
-      await sleep(400)
-
-      if (tryAgainActions) {
-        addToConversation(tryAgainActions, {
-          shouldScrollToLastMessage: true,
-        })
-      }
-      return
-    }
-
     if (e instanceof Error) {
-      const tryAgainActions = createTryAgainActions(retryCount)
+      const tryAgainActions = createConversationActions({
+        content: `<button class="btn btn-outline btn-sm" id="get-device-and-sign-again-btn">Try again</button>`,
+        dangerouslySetInnerHTML: true,
+        onAppended: (parent) => {
+          parent.querySelector('#get-device-and-sign-again-btn')?.addEventListener('click', () => {
+            sign({ retryCount: retryCount + 1 })
+          })
+        },
+      })
 
       if (e.message.toLowerCase() === 'no devices found') {
         hideTempMessage()
@@ -658,14 +518,6 @@ async function signWithDevice(run: SignRun, retryCount: number) {
             shouldScrollToLastMessage: !tryAgainActions,
           }
         )
-      }
-
-      if (e instanceof MultipleDevicesError) {
-        hideTempMessage()
-
-        addToConversation(createConversationBubble({ content: e.message, footer: new Date().toLocaleString() }), {
-          shouldScrollToLastMessage: !tryAgainActions,
-        })
       }
 
       // user likely canceled signing
@@ -784,9 +636,6 @@ window.addEventListener('DOMContentLoaded', () => {
   initializeMode()
   initializeDOM()
 
-  // A reload does not stop the backend session of the old page, and that session can wait for a code that nobody can type.
-  void cancelOrphanedPairing(() => commands.cancelTrezorPairing())
-
   DOM.buttons.broadcast.addEventListener('click', (e) => {
     e.preventDefault()
     broadcast()
@@ -854,8 +703,6 @@ window.addEventListener('DOMContentLoaded', () => {
 
   DOM.buttons.sign.addEventListener('click', async (e) => {
     e.preventDefault()
-    if (refuseWhileDeviceSessionPending()) return
-
     const userBubble = createConversationBubble({
       content: 'Sign this transaction (PSBT)',
       isUserSpeaking: true,
@@ -943,8 +790,6 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // Clear messages via button click
   DOM.buttons.clearMessages.addEventListener('click', () => {
-    // the code entry holds the only Cancel button, so it ends the pairing before the controls go
-    void cancelOpenPairingEntry()
     DOM.outputs.conversation.innerHTML = ''
     DOM.outputs.tempMessage.textContent = 'All messages cleared 🫡'
     DOM.buttons.clearMessages.classList.add('hidden')
