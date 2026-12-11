@@ -68,7 +68,7 @@
     "typescript-eslint": "^8.39.0",
     "unzip-stream": "^0.3.4",
     "vite": "^6.4.6",
-    "vitest": "^3.2.7"
+    "vitest": "^4.1.12"
   },
   "nano-staged": {
     "*.{js,json,yml,yaml,html,md,css,ts}": "pnpm exec prettier --write",
