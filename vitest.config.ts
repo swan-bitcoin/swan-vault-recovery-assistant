@@ -17,6 +17,8 @@ export default defineConfig({
           // Vitest 4 replaces poolOptions.threads.singleThread with these two options.
           maxWorkers: 1,
           isolate: false,
+          // The projects differ in maxWorkers, so vitest 4 needs distinct groups.
+          sequence: { groupOrder: 1 },
           name: 'scenario',
           include: ['**/test/*.test.ts'],
           setupFiles: ['./test/setup.scenario.ts'],
