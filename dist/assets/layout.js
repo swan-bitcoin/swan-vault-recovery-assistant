@@ -32,34 +32,6 @@
     fetch(link.href, fetchOpts)
   }
 })()
-const DECIMAL_SEP = Number(1.1).toLocaleString().slice(1, 2)
-const Sats = (sats) => {
-  const satsStr = Math.round(Number(sats)).toString().padStart(9, '0')
-  const btcStr = Number.parseInt(satsStr.slice(0, -8)).toLocaleString() + DECIMAL_SEP
-  const combinedStr = btcStr + satsStr.slice(-8, -6) + ' ' + satsStr.slice(-6, -3) + ' ' + satsStr.slice(-3)
-  const firstNonZeroIndex = combinedStr.search(/[1-9]/)
-  const splitIndex = firstNonZeroIndex === -1 ? combinedStr.length : firstNonZeroIndex
-  const leading = combinedStr.slice(0, splitIndex)
-  const trailing = combinedStr.slice(splitIndex)
-  return `₿<span class="opacity-70">${leading}</span>${trailing}`
-}
-const CircularTickIcon = `<svg
-    xmlns="http://www.w3.org/2000/svg"
-    class="h-6 w-6 shrink-0 stroke-current"
-    fill="none"
-    viewBox="0 0 24 24">
-    <path
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      stroke-width="2"
-      d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-  </svg>`
-const Success = (text) => `
-<div class="flex gap-1 items-center">
-  ${CircularTickIcon}
-  <span>${text}</span>
-</div>
-`
 let DOM
 function clearStatusIndicators(element) {
   element.classList.remove('input-success')
@@ -228,6 +200,34 @@ const scrollToLastMessage = () => {
     conversationContainer.lastElementChild.scrollIntoView({ behavior: 'smooth' })
   }
 }
+const DECIMAL_SEP = Number(1.1).toLocaleString().slice(1, 2)
+const Sats = (sats) => {
+  const satsStr = Math.round(Number(sats)).toString().padStart(9, '0')
+  const btcStr = Number.parseInt(satsStr.slice(0, -8)).toLocaleString() + DECIMAL_SEP
+  const combinedStr = btcStr + satsStr.slice(-8, -6) + ' ' + satsStr.slice(-6, -3) + ' ' + satsStr.slice(-3)
+  const firstNonZeroIndex = combinedStr.search(/[1-9]/)
+  const splitIndex = firstNonZeroIndex === -1 ? combinedStr.length : firstNonZeroIndex
+  const leading = combinedStr.slice(0, splitIndex)
+  const trailing = combinedStr.slice(splitIndex)
+  return `₿<span class="opacity-70">${leading}</span>${trailing}`
+}
+const CircularTickIcon = `<svg
+    xmlns="http://www.w3.org/2000/svg"
+    class="h-6 w-6 shrink-0 stroke-current"
+    fill="none"
+    viewBox="0 0 24 24">
+    <path
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      stroke-width="2"
+      d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+  </svg>`
+const Success = (text) => `
+<div class="flex gap-1 items-center">
+  ${CircularTickIcon}
+  <span>${text}</span>
+</div>
+`
 const setThemeBasedOnSystemPreference = () => {
   const prefersDarkScheme = window.matchMedia('(prefers-color-scheme: dark)').matches
   if (prefersDarkScheme) {

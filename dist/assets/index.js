@@ -1,7 +1,7 @@
 import {
-  S as Sats,
   D as DOM,
   s as scrollToLastMessage,
+  S as Sats,
   g as getUserInputs,
   c as clearStatusIndicators,
   h as handleError,
@@ -17,14 +17,271 @@ import {
   m as DeviceError,
   C as CircularTickIcon,
 } from './layout.js'
+function addToConversation(bubble, { shouldScrollToLastMessage = true } = {}) {
+  DOM.outputs.conversation.appendChild(bubble)
+  if (shouldScrollToLastMessage) {
+    scrollToLastMessage()
+  }
+}
+const showConversation = () => {
+  const conversationContainer = document.getElementById('conversation')
+  if (conversationContainer) {
+    conversationContainer.classList.remove('hidden')
+  }
+}
+const showClearMessagesButton = () => {
+  const clearMessagesButton = document.getElementById('clear-messages-btn')
+  if (clearMessagesButton) {
+    clearMessagesButton.classList.remove('hidden')
+  }
+}
+const createConversationBubble = ({ content, footer, isUserSpeaking = false, dangerouslySetInnerHTML = false }) => {
+  const chatContainer = document.createElement('div')
+  chatContainer.classList.add('chat', 'animate-in', isUserSpeaking ? 'chat-end' : 'chat-start')
+  const bubble = document.createElement('div')
+  bubble.classList.add('chat-bubble', 'animate-in', 'fade-in', isUserSpeaking ? 'chat-bubble-secondary' : 'chat-bubble-info')
+  bubble.classList.add(isUserSpeaking ? 'slide-in-from-right-2' : 'slide-in-from-left-2')
+  if (dangerouslySetInnerHTML) {
+    if (content instanceof HTMLElement) {
+      bubble.appendChild(content)
+    } else {
+      bubble.innerHTML = content
+    }
+  } else if (typeof content === 'string') {
+    bubble.innerText = content
+  }
+  chatContainer.appendChild(bubble)
+  if (footer) {
+    const footerContainer = document.createElement('div')
+    footerContainer.classList.add('chat-footer', 'pt-1', 'opacity-70')
+    footerContainer.innerText = footer
+    chatContainer.appendChild(footerContainer)
+  }
+  showConversation()
+  showClearMessagesButton()
+  return chatContainer
+}
+const innerPaths = `
+<!-- Clipboard Icon Path -->
+<path d="M 16 3 C 14.742188 3 13.847656 3.890625 13.40625 5 L 6 5 L 6 28 L 26 28 L 26 5 L 18.59375 5 C 18.152344 3.890625 17.257813 3 16 3 Z M 16 5 C 16.554688 5 17 5.445313 17 6 L 17 7 L 20 7 L 20 9 L 12 9 L 12 7 L 15 7 L 15 6 C 15 5.445313 15.445313 5 16 5 Z M 8 7 L 10 7 L 10 11 L 22 11 L 22 7 L 24 7 L 24 26 L 8 26 Z" />
+<!-- Checkmark Path inside Clipboard -->
+<path d="M 12.5 17.5 l 3 3 l 5 -5" stroke="white" stroke-width="2" fill="none" class="hidden" id="checkmark"/>
+`
+const CopyButton = (value) => `
+    <div class="tooltip tooltip-accent" data-tip="Copy">
+      <button class="btn btn-square btn-sm btn-info" name="copy", value="${value}">
+        <svg class="h-6 w-6 fill-current transition-transform duration-300 ease-in-out" id="copy-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+          ${innerPaths}
+        </svg>
+      </button>
+    </div>
+  </div>
+`
+const CopyButtonXs = (value) => `
+    <div class="tooltip tooltip-left tooltip-accent" data-tip="Copy">
+      <button class="btn btn-square btn-xs btn-ghost" name="copy", value="${value}">
+        <svg class="h-4 w-4 fill-current transition-transform duration-300 ease-in-out" id="copy-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+          <g transform="scale(0.5)">${innerPaths}</g>
+        </svg>
+      </button>
+    </div>
+  </div>
+`
+const receivedIcon = `
+<div class="tooltip tooltip-success tooltip-right" data-tip="Received">
+  <div class="text-success">
+    <svg xmlns="http://www.w3.org/2000/svg" x-bind:width="size" x-bind:height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" x-bind:stroke-width="stroke" stroke-linecap="round" stroke-linejoin="round" width="24" height="24" stroke-width="2">
+      <path d="M14 3v4a1 1 0 0 0 1 1h4"></path>
+      <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"></path>
+      <path d="M12 17v-6"></path>
+      <path d="M9.5 14.5l2.5 2.5l2.5 -2.5"></path>
+    </svg>
+  </div>
+</div>
+`
+const sentIcon = `
+<div class="tooltip tooltip-warning tooltip-right" data-tip="Sent">
+  <div class="text-warning">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="24" height="24">
+      <path d="M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4"></path>
+    </svg>
+  </div>
+</div>
+`
+const selfTransferIcon = `
+<div class="tooltip tooltip-info tooltip-right" data-tip="Self-transfer">
+  <div class="text-info">
+    <svg xmlns="http://www.w3.org/2000/svg" x-bind:width="size" x-bind:height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" x-bind:stroke-width="stroke" stroke-linecap="round" stroke-linejoin="round" width="24" height="24" stroke-width="2">
+      <path d="M9 11l-4 4l4 4m-4 -4h11a4 4 0 0 0 0 -8h-1"></path>
+    </svg>
+  </div>
+</div>
+`
+const simpleCheckmark = `
+<svg class="inline w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 12l5 5L20 7"></path>
+</svg>
+`
+const TxRow = (transaction) => {
+  let transactionType
+  if (Number(transaction.sent) === Number(transaction.received) + Number(transaction.fee)) {
+    transactionType = 'selfTransfer'
+  } else if (Number(transaction.sent) > 0 && Number(transaction.received) > 0) {
+    transactionType = 'sent'
+  } else if (Number(transaction.received) > 0) {
+    transactionType = 'received'
+  } else {
+    transactionType = 'sent'
+  }
+  const amount =
+    transactionType === 'sent'
+      ? `&minus;${Sats(Number(transaction.sent) - Number(transaction.received))}`
+      : transactionType === 'received'
+        ? `&plus;${Sats(Number(transaction.received))}`
+        : `&minus;${Sats(Number(transaction.fee))}`
+  return `
+      <tr>
+        <td>
+          ${transactionType === 'selfTransfer' ? selfTransferIcon : transactionType === 'sent' ? sentIcon : receivedIcon}
+        </td>
+        <td class="text-right [font-variant-numeric:tabular-nums]">${amount}</td>
+        <td class="text-right [font-variant-numeric:tabular-nums]">${Sats(transaction.fee)}</td>
+        <td class="text-center [font-variant-numeric:tabular-nums]">${transaction.confirmation_height || 'Unconfirmed'}</td>
+        <td class="text-center font-mono">${transaction.txid}</td>
+        <td>${CopyButtonXs(transaction.txid)}</td>
+      </tr>
+    `
+}
+const Transactions = (transactions) => {
+  const sortedTransactions = transactions.sort((a, b) => {
+    const isAUnconfirmed = a.confirmation_height === null
+    const isBUnconfirmed = b.confirmation_height === null
+    if (isAUnconfirmed && !isBUnconfirmed) return -1
+    if (!isAUnconfirmed && isBUnconfirmed) return 1
+    const heightA = a.confirmation_height ?? 0
+    const heightB = b.confirmation_height ?? 0
+    return heightB - heightA
+  })
+  return sortedTransactions.map(TxRow).join('\n')
+}
+const Address = ({ address }) => {
+  return `
+    <div class="flex items-center space-x-2 relative">
+      <span id="wallet-address" class="break-all">${address}</span>
+      ${CopyButton(address)}
+    </div>
+  `
+}
+const getTransactionsButtonBubble = () => ({
+  content: `<button id="show-transactions-btn" class="btn btn-outline btn-sm">View Transactions</button>`,
+  dangerouslySetInnerHTML: true,
+  footer: /* @__PURE__ */ new Date().toLocaleString(),
+  type: 'actions',
+})
+function getUnfundedWalletMessages({ receiveAddress }) {
+  return [
+    {
+      content: 'The wallet seems to be unused. Are you sure you have the right wallet configuration?',
+      type: 'bubble',
+    },
+    {
+      content: 'If you want to deposit funds, you can do so by sending Bitcoin to the following wallet address.',
+      type: 'bubble',
+    },
+    {
+      dangerouslySetInnerHTML: true,
+      content: Address({ address: receiveAddress }),
+      type: 'bubble',
+    },
+  ]
+}
+function getUsedButEmptyWalletMessages({ transactions }) {
+  return [
+    {
+      content: `The wallet is currently empty but has ${transactions.length} transactions.`,
+      type: 'bubble',
+    },
+    getTransactionsButtonBubble(),
+  ]
+}
+function getWalletInfoBubbles({ balance, transactions, addressInfo }) {
+  const confirmed = Number(balance.confirmed)
+  const unconfirmed = Number(balance.untrusted_pending) + Number(balance.trusted_pending)
+  const hasBalance = confirmed > 0 || unconfirmed > 0
+  const hasUnconfirmedBalance = unconfirmed > 0
+  const hasTransactions = transactions.length > 0
+  if (!hasBalance && !hasTransactions) {
+    return {
+      messages: getUnfundedWalletMessages({ receiveAddress: addressInfo.address }),
+      isRecoverable: false,
+    }
+  }
+  if (!hasBalance && hasTransactions) {
+    return {
+      messages: getUsedButEmptyWalletMessages({ transactions }),
+      isRecoverable: false,
+    }
+  }
+  const balanceMessage = hasUnconfirmedBalance
+    ? `Your wallet has a balance of ${Sats(confirmed)}. <br/>${Sats(unconfirmed)} is still unconfirmed.`
+    : `Your wallet has a confirmed balance of <br/>${Sats(confirmed)}.`
+  return {
+    messages: [
+      {
+        content: 'I was able to find the following information about your wallet.',
+        type: 'bubble',
+      },
+      {
+        content: balanceMessage,
+        dangerouslySetInnerHTML: true,
+        type: 'bubble',
+      },
+      {
+        content: `Your wallet was involved in ${transactions.length} transactions.`,
+        type: 'bubble',
+      },
+      {
+        content: 'You can start recovering your wallet now, or view the transactions the wallet was involved in.',
+        type: 'bubble',
+      },
+      {
+        content: [
+          `<button id="begin-recovery-btn" class="btn btn-primary btn-sm">Start Recovery</button>`,
+          getTransactionsButtonBubble().content,
+        ].join(''),
+        dangerouslySetInnerHTML: true,
+        footer: /* @__PURE__ */ new Date().toLocaleString(),
+        type: 'actions',
+      },
+    ],
+    isRecoverable: true,
+  }
+}
+const isChangeDescriptor = (descriptor) => {
+  const changePattern = /\/1\/\*\)+(?:#\w+)?$/
+  return changePattern.test(descriptor)
+}
+const populateTransactionOverview = ({ address, outbound, fee }) => {
+  const overviewAmount = document.getElementById('transaction-overview-amount')
+  if (overviewAmount) {
+    overviewAmount.innerHTML = Sats(outbound)
+  }
+  const overviewFee = document.getElementById('transaction-overview-fee')
+  if (overviewFee) {
+    overviewFee.innerHTML = Sats(fee || '')
+  }
+  const overviewAddress = document.getElementById('transaction-overview-address')
+  if (overviewAddress) {
+    overviewAddress.textContent = address
+  }
+}
 function __classPrivateFieldGet(receiver, state, kind, f) {
-  if (kind === 'a' && !f) throw new TypeError('Private accessor was defined without a getter')
   if (typeof state === 'function' ? receiver !== state || !f : !state.has(receiver))
     throw new TypeError('Cannot read private member from an object whose class did not declare it')
   return kind === 'm' ? f : kind === 'a' ? f.call(receiver) : f ? f.value : state.get(receiver)
 }
 function __classPrivateFieldSet(receiver, state, value, kind, f) {
-  if (typeof state === 'function' ? receiver !== state || !f : !state.has(receiver))
+  if (typeof state === 'function' ? receiver !== state || true : !state.has(receiver))
     throw new TypeError('Cannot write private member to an object whose class did not declare it')
   return (state.set(receiver, value), value)
 }
@@ -198,264 +455,6 @@ const commands = {
   async wallet(network, descriptors, electrum) {
     return await invoke('wallet', { network, descriptors, electrum })
   },
-}
-const innerPaths = `
-<!-- Clipboard Icon Path -->
-<path d="M 16 3 C 14.742188 3 13.847656 3.890625 13.40625 5 L 6 5 L 6 28 L 26 28 L 26 5 L 18.59375 5 C 18.152344 3.890625 17.257813 3 16 3 Z M 16 5 C 16.554688 5 17 5.445313 17 6 L 17 7 L 20 7 L 20 9 L 12 9 L 12 7 L 15 7 L 15 6 C 15 5.445313 15.445313 5 16 5 Z M 8 7 L 10 7 L 10 11 L 22 11 L 22 7 L 24 7 L 24 26 L 8 26 Z" />
-<!-- Checkmark Path inside Clipboard -->
-<path d="M 12.5 17.5 l 3 3 l 5 -5" stroke="white" stroke-width="2" fill="none" class="hidden" id="checkmark"/>
-`
-const CopyButton = (value) => `
-    <div class="tooltip tooltip-accent" data-tip="Copy">
-      <button class="btn btn-square btn-sm btn-info" name="copy", value="${value}">
-        <svg class="h-6 w-6 fill-current transition-transform duration-300 ease-in-out" id="copy-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-          ${innerPaths}
-        </svg>
-      </button>
-    </div>
-  </div>
-`
-const CopyButtonXs = (value) => `
-    <div class="tooltip tooltip-left tooltip-accent" data-tip="Copy">
-      <button class="btn btn-square btn-xs btn-ghost" name="copy", value="${value}">
-        <svg class="h-4 w-4 fill-current transition-transform duration-300 ease-in-out" id="copy-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-          <g transform="scale(0.5)">${innerPaths}</g>
-        </svg>
-      </button>
-    </div>
-  </div>
-`
-const receivedIcon = `
-<div class="tooltip tooltip-success tooltip-right" data-tip="Received">
-  <div class="text-success">
-    <svg xmlns="http://www.w3.org/2000/svg" x-bind:width="size" x-bind:height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" x-bind:stroke-width="stroke" stroke-linecap="round" stroke-linejoin="round" width="24" height="24" stroke-width="2">
-      <path d="M14 3v4a1 1 0 0 0 1 1h4"></path>
-      <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"></path>
-      <path d="M12 17v-6"></path>
-      <path d="M9.5 14.5l2.5 2.5l2.5 -2.5"></path>
-    </svg>
-  </div>
-</div>
-`
-const sentIcon = `
-<div class="tooltip tooltip-warning tooltip-right" data-tip="Sent">
-  <div class="text-warning">
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="24" height="24">
-      <path d="M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4"></path>
-    </svg>
-  </div>
-</div>
-`
-const selfTransferIcon = `
-<div class="tooltip tooltip-info tooltip-right" data-tip="Self-transfer">
-  <div class="text-info">
-    <svg xmlns="http://www.w3.org/2000/svg" x-bind:width="size" x-bind:height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" x-bind:stroke-width="stroke" stroke-linecap="round" stroke-linejoin="round" width="24" height="24" stroke-width="2">
-      <path d="M9 11l-4 4l4 4m-4 -4h11a4 4 0 0 0 0 -8h-1"></path>
-    </svg>
-  </div>
-</div>
-`
-const simpleCheckmark = `
-<svg class="inline w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M5 12l5 5L20 7"></path>
-</svg>
-`
-const TxRow = (transaction) => {
-  let transactionType
-  if (Number(transaction.sent) === Number(transaction.received) + Number(transaction.fee)) {
-    transactionType = 'selfTransfer'
-  } else if (Number(transaction.sent) > 0 && Number(transaction.received) > 0) {
-    transactionType = 'sent'
-  } else if (Number(transaction.received) > 0) {
-    transactionType = 'received'
-  } else {
-    transactionType = 'sent'
-  }
-  const amount =
-    transactionType === 'sent'
-      ? `&minus;${Sats(Number(transaction.sent) - Number(transaction.received))}`
-      : transactionType === 'received'
-        ? `&plus;${Sats(Number(transaction.received))}`
-        : `&minus;${Sats(Number(transaction.fee))}`
-  return `
-      <tr>
-        <td>
-          ${transactionType === 'selfTransfer' ? selfTransferIcon : transactionType === 'sent' ? sentIcon : receivedIcon}
-        </td>
-        <td class="text-right [font-variant-numeric:tabular-nums]">${amount}</td>
-        <td class="text-right [font-variant-numeric:tabular-nums]">${Sats(transaction.fee)}</td>
-        <td class="text-center [font-variant-numeric:tabular-nums]">${transaction.confirmation_height || 'Unconfirmed'}</td>
-        <td class="text-center font-mono">${transaction.txid}</td>
-        <td>${CopyButtonXs(transaction.txid)}</td>
-      </tr>
-    `
-}
-const Transactions = (transactions) => {
-  const sortedTransactions = transactions.sort((a, b) => {
-    const isAUnconfirmed = a.confirmation_height === null
-    const isBUnconfirmed = b.confirmation_height === null
-    if (isAUnconfirmed && !isBUnconfirmed) return -1
-    if (!isAUnconfirmed && isBUnconfirmed) return 1
-    const heightA = a.confirmation_height ?? 0
-    const heightB = b.confirmation_height ?? 0
-    return heightB - heightA
-  })
-  return sortedTransactions.map(TxRow).join('\n')
-}
-const Address = ({ address }) => {
-  return `
-    <div class="flex items-center space-x-2 relative">
-      <span id="wallet-address" class="break-all">${address}</span>
-      ${CopyButton(address)}
-    </div>
-  `
-}
-function addToConversation(bubble, { shouldScrollToLastMessage = true } = {}) {
-  DOM.outputs.conversation.appendChild(bubble)
-  if (shouldScrollToLastMessage) {
-    scrollToLastMessage()
-  }
-}
-const showConversation = () => {
-  const conversationContainer = document.getElementById('conversation')
-  if (conversationContainer) {
-    conversationContainer.classList.remove('hidden')
-  }
-}
-const showClearMessagesButton = () => {
-  const clearMessagesButton = document.getElementById('clear-messages-btn')
-  if (clearMessagesButton) {
-    clearMessagesButton.classList.remove('hidden')
-  }
-}
-const createConversationBubble = ({ content, footer, isUserSpeaking = false, dangerouslySetInnerHTML = false }) => {
-  const chatContainer = document.createElement('div')
-  chatContainer.classList.add('chat', 'animate-in', isUserSpeaking ? 'chat-end' : 'chat-start')
-  const bubble = document.createElement('div')
-  bubble.classList.add('chat-bubble', 'animate-in', 'fade-in', isUserSpeaking ? 'chat-bubble-secondary' : 'chat-bubble-info')
-  bubble.classList.add(isUserSpeaking ? 'slide-in-from-right-2' : 'slide-in-from-left-2')
-  if (dangerouslySetInnerHTML) {
-    if (content instanceof HTMLElement) {
-      bubble.appendChild(content)
-    } else {
-      bubble.innerHTML = content
-    }
-  } else if (typeof content === 'string') {
-    bubble.innerText = content
-  }
-  chatContainer.appendChild(bubble)
-  if (footer) {
-    const footerContainer = document.createElement('div')
-    footerContainer.classList.add('chat-footer', 'pt-1', 'opacity-70')
-    footerContainer.innerText = footer
-    chatContainer.appendChild(footerContainer)
-  }
-  showConversation()
-  showClearMessagesButton()
-  return chatContainer
-}
-const getTransactionsButtonBubble = () => ({
-  content: `<button id="show-transactions-btn" class="btn btn-outline btn-sm">View Transactions</button>`,
-  dangerouslySetInnerHTML: true,
-  footer: /* @__PURE__ */ new Date().toLocaleString(),
-  type: 'actions',
-})
-function getUnfundedWalletMessages({ receiveAddress }) {
-  return [
-    {
-      content: 'The wallet seems to be unused. Are you sure you have the right wallet configuration?',
-      type: 'bubble',
-    },
-    {
-      content: 'If you want to deposit funds, you can do so by sending Bitcoin to the following wallet address.',
-      type: 'bubble',
-    },
-    {
-      dangerouslySetInnerHTML: true,
-      content: Address({ address: receiveAddress }),
-      type: 'bubble',
-    },
-  ]
-}
-function getUsedButEmptyWalletMessages({ transactions }) {
-  return [
-    {
-      content: `The wallet is currently empty but has ${transactions.length} transactions.`,
-      type: 'bubble',
-    },
-    getTransactionsButtonBubble(),
-  ]
-}
-function getWalletInfoBubbles({ balance, transactions, addressInfo }) {
-  const confirmed = Number(balance.confirmed)
-  const unconfirmed = Number(balance.untrusted_pending) + Number(balance.trusted_pending)
-  const hasBalance = confirmed > 0 || unconfirmed > 0
-  const hasUnconfirmedBalance = unconfirmed > 0
-  const hasTransactions = transactions.length > 0
-  if (!hasBalance && !hasTransactions) {
-    return {
-      messages: getUnfundedWalletMessages({ receiveAddress: addressInfo.address }),
-      isRecoverable: false,
-    }
-  }
-  if (!hasBalance && hasTransactions) {
-    return {
-      messages: getUsedButEmptyWalletMessages({ transactions }),
-      isRecoverable: false,
-    }
-  }
-  const balanceMessage = hasUnconfirmedBalance
-    ? `Your wallet has a balance of ${Sats(confirmed)}. <br/>${Sats(unconfirmed)} is still unconfirmed.`
-    : `Your wallet has a confirmed balance of <br/>${Sats(confirmed)}.`
-  return {
-    messages: [
-      {
-        content: 'I was able to find the following information about your wallet.',
-        type: 'bubble',
-      },
-      {
-        content: balanceMessage,
-        dangerouslySetInnerHTML: true,
-        type: 'bubble',
-      },
-      {
-        content: `Your wallet was involved in ${transactions.length} transactions.`,
-        type: 'bubble',
-      },
-      {
-        content: 'You can start recovering your wallet now, or view the transactions the wallet was involved in.',
-        type: 'bubble',
-      },
-      {
-        content: [
-          `<button id="begin-recovery-btn" class="btn btn-primary btn-sm">Start Recovery</button>`,
-          getTransactionsButtonBubble().content,
-        ].join(''),
-        dangerouslySetInnerHTML: true,
-        footer: /* @__PURE__ */ new Date().toLocaleString(),
-        type: 'actions',
-      },
-    ],
-    isRecoverable: true,
-  }
-}
-const isChangeDescriptor = (descriptor) => {
-  const changePattern = /\/1\/\*\)+(?:#\w+)?$/
-  return changePattern.test(descriptor)
-}
-const populateTransactionOverview = ({ address, outbound, fee }) => {
-  const overviewAmount = document.getElementById('transaction-overview-amount')
-  if (overviewAmount) {
-    overviewAmount.innerHTML = Sats(outbound)
-  }
-  const overviewFee = document.getElementById('transaction-overview-fee')
-  if (overviewFee) {
-    overviewFee.innerHTML = Sats(fee || '')
-  }
-  const overviewAddress = document.getElementById('transaction-overview-address')
-  if (overviewAddress) {
-    overviewAddress.textContent = address
-  }
 }
 const validateDescriptor = async () => {
   const { descriptors, network } = getUserInputs()
@@ -909,7 +908,7 @@ const updateSignHistory = (device, fingerprint) => {
     stepsList.appendChild(newSignature)
   }
 }
-function require2(value, message, errorElement) {
+function require$1(value, message, errorElement) {
   if (value) {
     errorElement.textContent = ''
     return
@@ -922,7 +921,7 @@ async function broadcast() {
   const { descriptors, electrum, network, psbt } = getUserInputs()
   const isValid = await validateDescriptor()
   if (!isValid) return
-  require2(psbt, 'PSBT is required', DOM.feedback.psbtInputValidationMessage)
+  require$1(psbt, 'PSBT is required', DOM.feedback.psbtInputValidationMessage)
   DOM.outputs.tempMessage.textContent = 'Please wait...'
   try {
     const userBubble = createConversationBubble({
@@ -1166,7 +1165,7 @@ async function sign({ retryCount = 0 } = {}) {
 }
 async function signWithDevice(run, retryCount) {
   const { psbt, descriptors, network } = getUserInputs()
-  require2(psbt, 'PSBT is required', DOM.feedback.psbtInputValidationMessage)
+  require$1(psbt, 'PSBT is required', DOM.feedback.psbtInputValidationMessage)
   try {
     showTempLoadingMessage('Looking for your device…')
     await sleep(400)
@@ -1352,7 +1351,7 @@ async function sweep() {
   } else {
     DOM.inputs.address.classList.remove('input-error')
   }
-  require2(address, 'A destination address is required', DOM.feedback.addressInputValidationMessage)
+  require$1(address, 'A destination address is required', DOM.feedback.addressInputValidationMessage)
   const { feeRate: userFeeRate } = getUserInputs()
   const feeRate = await getFeeRate()
   if (feeRate.failed || feeRate.value === null) {
